@@ -42,11 +42,8 @@ void close_descriptors(int fd, Elf* e) {
 }
 
 void check_structure(Elf* e,
-                     Elf_Data** data_data,
-                     Elf_Data** symtab_data,
-                     GElf_Shdr* data_shdr,
-                     GElf_Shdr* symtab_shdr,
-                     size_t* data_shdr_index,
+                     data_t* data,
+                     symtab_t* symtab,
                      size_t* bss_shdr_index) {
     Elf_Scn* scn = NULL;
     GElf_Shdr shdr;
@@ -60,78 +57,68 @@ void check_structure(Elf* e,
     size_t section_index = 1;
     while ((scn = elf_nextscn(e, scn)) != NULL) {
         gelf_getshdr(scn, &shdr);
-
-        if (shdr.sh_type == SHT_SYMTAB) {
-            *symtab_data = elf_getdata(scn, NULL);
-            *symtab_shdr = shdr;
-            symtab_found++;
-        } else if (strcmp(elf_strptr(e, shstrndx, shdr.sh_name), ".data") ==
-                   0) {
-            *data_data = elf_getdata(scn, NULL);
-            *data_shdr = shdr;
-            *data_shdr_index = section_index;
+        if (strcmp(elf_strptr(e, shstrndx, shdr.sh_name), ".data") == 0) {
+            (*data).data = elf_getdata(scn, NULL);
+            (*data).shdr = shdr;
+            (*data).shdr_index = section_index;
             data_found++;
         } else if (strcmp(elf_strptr(e, shstrndx, shdr.sh_name), ".bss") == 0) {
             *bss_shdr_index = section_index;
             bss_found++;
+        } else if (shdr.sh_type == SHT_SYMTAB) {
+            (*symtab).data = elf_getdata(scn, NULL);
+            (*symtab).shdr = shdr;
+            symtab_found++;
         }
         section_index++;
     }
 
     if (bss_found != 1 || data_found != 1 || symtab_found != 1) {
         errprint("invalid number of key sections detected", 2);
-    } else if ((*symtab_shdr).sh_entsize == 0) {
+    } else if (((*symtab).shdr).sh_entsize == 0) {
         errprint("symtable size is 0", 3);
-    } else if (*symtab_data == NULL) {
+    } else if ((*symtab).data == NULL) {
         errprint(".symtab data is NULL", 4);
-    } else if (*data_data == NULL) {
+    } else if ((*data).data == NULL) {
         errprint(".data data is NULL", 5);
     }
 }
 
 void search_symtable(Elf* e,
-                     Elf_Data* data_data,
-                     Elf_Data* symtab_data,
-                     GElf_Shdr data_shdr,
-                     GElf_Shdr symtab_shdr,
-                     size_t data_shdr_index,
+                     data_t data,
+                     symtab_t symtab,
                      size_t bss_shdr_index) {
-    size_t symtab_entries = symtab_shdr.sh_size / symtab_shdr.sh_entsize;
+    size_t symtab_entries = symtab.shdr.sh_size / symtab.shdr.sh_entsize;
 
     for (size_t i = 0; i < symtab_entries; i++) {
         GElf_Sym sym;
-        gelf_getsym(symtab_data, i, &sym);
+        gelf_getsym(symtab.data, i, &sym);
 
         if (ELF64_ST_TYPE(sym.st_info) == STT_OBJECT &&
             ELF64_ST_BIND(sym.st_info) == STB_GLOBAL &&
             (sym.st_shndx == bss_shdr_index ||
-             sym.st_shndx == data_shdr_index) &&
+             sym.st_shndx == data.shdr_index) &&
             sym.st_size != 0) {
             int value = 0;
 
-            if (sym.st_shndx == data_shdr_index) {
+            if (sym.st_shndx == data.shdr_index) {
                 unsigned long offset = (unsigned long)sym.st_value -
-                                       (unsigned long)data_shdr.sh_addr;
-                value = ((int*)data_data->d_buf)[offset / 4];
+                                       (unsigned long)data.shdr.sh_addr;
+                value = ((int*)data.data->d_buf)[offset / 4];
             }
 
             printf("Variable name: %s \t Value: %d\n",
-                   elf_strptr(e, symtab_shdr.sh_link, sym.st_name), value);
+                   elf_strptr(e, symtab.shdr.sh_link, sym.st_name), value);
         }
     }
 }
 
 void parse_file(Elf* e) {
-    Elf_Data* symtab_data = NULL;
-    GElf_Shdr symtab_shdr;
-    Elf_Data* data_data = NULL;
-    GElf_Shdr data_shdr;
-    size_t data_shdr_index;
+    data_t data;
+    symtab_t symtab;
     size_t bss_shdr_index;
-    check_structure(e, &data_data, &symtab_data, &data_shdr, &symtab_shdr,
-                    &data_shdr_index, &bss_shdr_index);
-    search_symtable(e, data_data, symtab_data, data_shdr, symtab_shdr,
-                    data_shdr_index, bss_shdr_index);
+    check_structure(e, &data, &symtab, &bss_shdr_index);
+    search_symtable(e, data, symtab, bss_shdr_index);
 }
 
 int main(int argc, char** argv) {
