@@ -1,11 +1,9 @@
-#include <err.h>
 #include <fcntl.h>
 #include <gelf.h>
 #include <libelf.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sysexits.h>
 #include <unistd.h>
 
 typedef struct {
@@ -56,12 +54,9 @@ void check_structure(Elf* e,
     int data_found = 0;
     int symtab_found = 0;
     size_t shstrndx;
-    // Get the section header string table index
     if (elf_getshdrstrndx(e, &shstrndx) != 0) {
         errprint("no section header string table index found", 1);
     }
-
-    // Start from the second section because the first section is always NULL
     size_t section_index = 1;
     while ((scn = elf_nextscn(e, scn)) != NULL) {
         gelf_getshdr(scn, &shdr);
@@ -94,22 +89,15 @@ void check_structure(Elf* e,
     }
 }
 
-void parse_file(Elf* e) {
-    // .symtab section
-    Elf_Data* symtab_data = NULL;
-    GElf_Shdr symtab_shdr;
-
-    // .data section
-    Elf_Data* data_data = NULL;
-    GElf_Shdr data_shdr;
-    size_t data_shdr_index;
-    size_t bss_shdr_index;
-
-    check_structure(e, &data_data, &symtab_data, &data_shdr, &symtab_shdr,
-                    &data_shdr_index, &bss_shdr_index);
+void search_symtable(Elf* e,
+                     Elf_Data* data_data,
+                     Elf_Data* symtab_data,
+                     GElf_Shdr data_shdr,
+                     GElf_Shdr symtab_shdr,
+                     size_t data_shdr_index,
+                     size_t bss_shdr_index) {
     size_t symtab_entries = symtab_shdr.sh_size / symtab_shdr.sh_entsize;
 
-    // Iterate through the symbol table
     for (size_t i = 0; i < symtab_entries; i++) {
         GElf_Sym sym;
         gelf_getsym(symtab_data, i, &sym);
@@ -133,11 +121,24 @@ void parse_file(Elf* e) {
     }
 }
 
+void parse_file(Elf* e) {
+    Elf_Data* symtab_data = NULL;
+    GElf_Shdr symtab_shdr;
+    Elf_Data* data_data = NULL;
+    GElf_Shdr data_shdr;
+    size_t data_shdr_index;
+    size_t bss_shdr_index;
+    check_structure(e, &data_data, &symtab_data, &data_shdr, &symtab_shdr,
+                    &data_shdr_index, &bss_shdr_index);
+    search_symtable(e, data_data, symtab_data, data_shdr, symtab_shdr,
+                    data_shdr_index, bss_shdr_index);
+}
+
 int main(int argc, char** argv) {
     int fd = 0;
     Elf* e = NULL;
     init(argc, argv, &fd, &e);
     parse_file(e);
     close_descriptors(fd, e);
-    return (EX_OK);
+    return 0;
 }
