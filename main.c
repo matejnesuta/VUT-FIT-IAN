@@ -43,34 +43,19 @@ void close_descriptors(int fd, Elf* e) {
     (void)close(fd);
 }
 
-// void check_structure(Elf* e,
-//                      data_t* data,
-//                      symtab_t* symtab,
-//                      size_t* bss_shdr_index) {
-// }
-
-// void search_symtable(Elf *e, data_t data, symtab_t symtab, size_t*
-// bss_shdr_index){
-
-// }
-
-void parse_file(Elf* e) {
+void check_structure(Elf* e,
+                     Elf_Data** data_data,
+                     Elf_Data** symtab_data,
+                     GElf_Shdr* data_shdr,
+                     GElf_Shdr* symtab_shdr,
+                     size_t* data_shdr_index,
+                     size_t* bss_shdr_index) {
     Elf_Scn* scn = NULL;
     GElf_Shdr shdr;
-    size_t shstrndx;
-
-    // .symtab section
-    Elf_Data* symtab_data = NULL;
-    GElf_Shdr symtab_shdr;
-
-    // .data section
-    Elf_Data* data_data = NULL;
-    GElf_Shdr data_shdr;
-    size_t data_shdr_index;
-    size_t bss_shdr_index;
     int bss_found = 0;
     int data_found = 0;
     int symtab_found = 0;
+    size_t shstrndx;
     // Get the section header string table index
     if (elf_getshdrstrndx(e, &shstrndx) != 0) {
         errprint("no section header string table index found", 1);
@@ -82,33 +67,46 @@ void parse_file(Elf* e) {
         gelf_getshdr(scn, &shdr);
 
         if (shdr.sh_type == SHT_SYMTAB) {
-            symtab_data = elf_getdata(scn, NULL);
-            symtab_shdr = shdr;
+            *symtab_data = elf_getdata(scn, NULL);
+            *symtab_shdr = shdr;
             symtab_found++;
         } else if (strcmp(elf_strptr(e, shstrndx, shdr.sh_name), ".data") ==
                    0) {
-            data_data = elf_getdata(scn, NULL);
-            data_shdr = shdr;
-            data_shdr_index = section_index;
+            *data_data = elf_getdata(scn, NULL);
+            *data_shdr = shdr;
+            *data_shdr_index = section_index;
             data_found++;
         } else if (strcmp(elf_strptr(e, shstrndx, shdr.sh_name), ".bss") == 0) {
-            bss_shdr_index = section_index;
+            *bss_shdr_index = section_index;
             bss_found++;
         }
-
         section_index++;
     }
 
     if (bss_found != 1 || data_found != 1 || symtab_found != 1) {
         errprint("invalid number of key sections detected", 2);
-    } else if (symtab_shdr.sh_entsize == 0) {
+    } else if ((*symtab_shdr).sh_entsize == 0) {
         errprint("symtable size is 0", 3);
-    } else if (symtab_data == NULL) {
+    } else if (*symtab_data == NULL) {
         errprint(".symtab data is NULL", 4);
-    } else if (data_data == NULL) {
+    } else if (*data_data == NULL) {
         errprint(".data data is NULL", 5);
     }
+}
 
+void parse_file(Elf* e) {
+    // .symtab section
+    Elf_Data* symtab_data = NULL;
+    GElf_Shdr symtab_shdr;
+
+    // .data section
+    Elf_Data* data_data = NULL;
+    GElf_Shdr data_shdr;
+    size_t data_shdr_index;
+    size_t bss_shdr_index;
+
+    check_structure(e, &data_data, &symtab_data, &data_shdr, &symtab_shdr,
+                    &data_shdr_index, &bss_shdr_index);
     size_t symtab_entries = symtab_shdr.sh_size / symtab_shdr.sh_entsize;
 
     // Iterate through the symbol table
